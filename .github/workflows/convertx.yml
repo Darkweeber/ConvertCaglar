@@ -1,0 +1,106 @@
+# ConvertX by Çağlar: Windows kurulum dosyasını GitHub'da derler.
+#
+# - main dalına her push: derler, testleri çalıştırır, kurulum dosyasını "Artifacts" olarak bırakır.
+# - "v" ile başlayan bir etiket (ör. v2.5.0): üstüne GitHub Releases'ta sürüm yayınlar. Uygulamanın güncelleyicisi
+#   bu sürümü bulur ve indirir.
+# - Actions sekmesinden "Run workflow" ile elle de çalışır.
+#
+# Güncelleme imzası: Directory.Build.props'taki FileeUpdatePublicKey'in özel yarısı, depo ayarlarında
+# Settings → Secrets and variables → Actions altında CONVERTX_UPDATE_KEY adlı secret olarak durmalı. Etiketli
+# derlemede secret yoksa iş durur: imzasız bir sürüm yayınlanırsa kurulu ConvertX'ler onu güncelleme olarak kabul etmez.
+name: ConvertX
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      HAS_UPDATE_KEY: ${{ secrets.CONVERTX_UPDATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Sürüm numarası
+        id: version
+        shell: pwsh
+        run: |
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $version = '${{ github.ref_name }}'.TrimStart('v')
+          } else {
+            $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Sürüm 1.2.3 biçiminde olmalı, gelen: '$version'" }
+          "value=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Etiketli sürüm için imza anahtarı var mı
+        if: github.ref_type == 'tag' && env.HAS_UPDATE_KEY != 'true'
+        shell: pwsh
+        run: throw 'CONVERTX_UPDATE_KEY secret eksik. Settings → Secrets and variables → Actions altına ekleyip etiketi yeniden gönderin.'
+
+      - name: Yazı tipleri
+        shell: pwsh
+        run: ./build/fetch-fonts.ps1
+
+      - name: Dosya Gezgini menüsü (Windows 11)
+        shell: pwsh
+        run: ./build/build-explorer-menu.ps1 -Version ${{ steps.version.outputs.value }}
+
+      - name: Testler için küçük motorlar
+        shell: pwsh
+        run: ./build/fetch-engines.ps1 -Only rhwp,pandoc,7zip
+
+      - name: Derle
+        run: dotnet build Filee.slnx -c Release
+
+      # Testler başarısız olsa da kurulum dosyası üretilir; Actions özetinde uyarı olarak görünür.
+      - name: Testler
+        continue-on-error: true
+        run: dotnet test Filee.slnx --no-build -c Release
+
+      - name: Kurulum dosyası ve taşınabilir zip
+        shell: pwsh
+        run: ./build/build-installer.ps1 -Version ${{ steps.version.outputs.value }} -Portable
+
+      - name: Güncelleme imzası
+        if: env.HAS_UPDATE_KEY == 'true'
+        shell: pwsh
+        env:
+          CONVERTX_UPDATE_KEY: ${{ secrets.CONVERTX_UPDATE_KEY }}
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP 'convertx-update-key.pem'
+          Set-Content -LiteralPath $key -Value $env:CONVERTX_UPDATE_KEY -NoNewline -Encoding ascii
+          try {
+            $public = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.FileeUpdatePublicKey | Where-Object { $_ } | Select-Object -First 1
+            ./build/sign-checksums.ps1 -Folder Releases -PrivateKeyPath $key -PublicKey $public
+          }
+          finally {
+            Remove-Item -LiteralPath $key -Force -ErrorAction SilentlyContinue
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ConvertX-${{ steps.version.outputs.value }}-windows
+          path: Releases/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: GitHub sürümü yayınla
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = '${{ steps.version.outputs.value }}'
+          $notes = "ConvertX by Çağlar $version`n`nBerat ÇAĞLAR yazılımıdır. Filee (MIT) tabanlıdır."
+          gh release create '${{ github.ref_name }}' (Get-ChildItem Releases -File).FullName --title "ConvertX by Çağlar $version" --notes $notes

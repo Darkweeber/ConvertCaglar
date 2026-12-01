@@ -1,0 +1,55 @@
+<!--
+  Shared MSBuild settings for every project in the repository.
+  Keep project files small: anything common belongs here.
+-->
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Missing XML docs are reported by review, not by the compiler; documenting only the non-obvious
+         parameters of a member is fine (CS1573). -->
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+
+    <Version>2.5.0</Version>
+    <Product>ConvertX by Çağlar</Product>
+    <Company>Berat ÇAĞLAR</Company>
+    <Authors>Berat ÇAĞLAR</Authors>
+    <Copyright>Berat ÇAĞLAR yazılımıdır. Filee tabanlıdır: Copyright (c) 2026 Myeonggu Kim (KnifeLemon) and Filee contributors, MIT License.</Copyright>
+
+    <!-- Single source of truth for the GitHub repository (used by the updater and the About page). -->
+    <!-- ConvertX: kendi GitHub deponun adresi. Güncellemeler buradaki Releases sayfasından gelir. -->
+    <FileeRepositoryUrl>https://github.com/Darkweeber/ConvertCaglar</FileeRepositoryUrl>
+    <RepositoryUrl>$(FileeRepositoryUrl)</RepositoryUrl>
+
+    <!-- What an official build (-p:FileeRelease=true) checks before it installs an update (UpdateService).
+         FileeUpdatePublicKey: the public half of Filee's update key (base64; build/new-update-key.ps1 makes the pair,
+         build/sign-checksums.ps1 signs every release's SHA256SUMS files with the private half). With a key, an
+         update without a valid signature is refused on every platform; empty, the same-release checksum is all.
+         FileeExpectedPublisher and FileeExpectedIssuer: the Authenticode certificate every Windows installer must be
+         signed with, its subject and the certificate authority that issued it. Before a renewed certificate comes
+         from another authority, ship a release that lists both issuers ("|" between them).
+         FileeExpectedSignerKeys: optionally the SHA-256s of the certificate public keys allowed, "|" between them. -->
+    <!-- ConvertX'in kendi güncelleme anahtarı (özel yarısı GitHub secret CONVERTX_UPDATE_KEY). -->
+    <FileeUpdatePublicKey>MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnYFounbud0uJR0pvYYd/BVi+TNCGT+RK06DYYgrGhiRW0mXNCSheTSvru/81hQExfFXnpPmMViT8EHT0x6pjCQ==</FileeUpdatePublicKey>
+    <!-- ConvertX kurulumları Authenticode ile imzalanmıyor: yayıncı sabitlemesi boş. -->
+    <FileeExpectedPublisher></FileeExpectedPublisher>
+    <FileeExpectedIssuer></FileeExpectedIssuer>
+    <FileeExpectedSignerKeys></FileeExpectedSignerKeys>
+  </PropertyGroup>
+
+  <!-- Libraries their makers sign: ReadyToRun recompiles an assembly and drops its Authenticode signature, so these
+       stay as shipped and keep it (Windows Smart App Control trusts signed code). build/sign-windows.ps1 signs the
+       rest. Run it on a publish folder to see which files are still unsigned when a package is added. -->
+  <ItemGroup>
+    <PublishReadyToRunExclude Include="CommunityToolkit.Mvvm.dll;HarfBuzzSharp.dll;SkiaSharp.dll" />
+    <PublishReadyToRunExclude Include="Magick.NET-Q8-AnyCPU.dll;Magick.NET.Core.dll;PDFtoImage.dll" />
+    <PublishReadyToRunExclude Include="Microsoft.Extensions.DependencyInjection.Abstractions.dll;Microsoft.Extensions.DependencyInjection.dll" />
+    <PublishReadyToRunExclude Include="Microsoft.Extensions.Logging.Abstractions.dll;Microsoft.Extensions.Logging.dll" />
+    <PublishReadyToRunExclude Include="Microsoft.Extensions.Options.dll;Microsoft.Extensions.Primitives.dll" />
+    <PublishReadyToRunExclude Include="Microsoft.IO.RecyclableMemoryStream.dll;Microsoft.Maui.Graphics.dll;System.Security.Cryptography.Pkcs.dll" />
+  </ItemGroup>
+</Project>
