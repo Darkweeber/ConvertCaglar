@@ -19,9 +19,53 @@ on:
 permissions:
   contents: write
 
+# Aynı dala yeni gönderim gelince eski derleme iptal olur.
+concurrency:
+  group: convertx-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # Testler kurulum dosyasını bekletmez: ayrı işte, aynı anda çalışır. Kırmızı çıkarsa kurulum dosyası yine üretilir.
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Yazı tipleri
+        shell: pwsh
+        run: ./build/fetch-fonts.ps1
+
+      - name: Testler için küçük motorlar
+        shell: pwsh
+        run: ./build/fetch-engines.ps1 -Only rhwp,pandoc,7zip
+
+      - name: Derle
+        run: dotnet build Filee.slnx -c Release
+
+      # Filee'deki gibi: arayüz testleri ayrı, takılan test 5 dakikada durdurulur.
+      - name: Arayüz testleri
+        run: dotnet test tests/Filee.App.Tests --no-build -c Release --blame-crash --blame-hang-timeout 5m --logger "console;verbosity=normal" --results-directory TestResults/app
+
+      - name: Diğer testler
+        if: success() || failure()
+        run: dotnet test Filee.slnx --no-build -c Release --filter "FullyQualifiedName!~Filee.App.Tests" --logger "trx" --results-directory TestResults
+
+      - name: Test sonuçları
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults
+          retention-days: 14
+
   windows:
     runs-on: windows-latest
+    timeout-minutes: 90
     env:
       HAS_UPDATE_KEY: ${{ secrets.CONVERTX_UPDATE_KEY != '' }}
     steps:
@@ -55,18 +99,6 @@ jobs:
       - name: Dosya Gezgini menüsü (Windows 11)
         shell: pwsh
         run: ./build/build-explorer-menu.ps1 -Version ${{ steps.version.outputs.value }}
-
-      - name: Testler için küçük motorlar
-        shell: pwsh
-        run: ./build/fetch-engines.ps1 -Only rhwp,pandoc,7zip
-
-      - name: Derle
-        run: dotnet build Filee.slnx -c Release
-
-      # Testler başarısız olsa da kurulum dosyası üretilir; Actions özetinde uyarı olarak görünür.
-      - name: Testler
-        continue-on-error: true
-        run: dotnet test Filee.slnx --no-build -c Release
 
       - name: Kurulum dosyası ve taşınabilir zip
         shell: pwsh
